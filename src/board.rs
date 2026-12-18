@@ -73,6 +73,8 @@ enum Msg {
 	Restore(String),
 	/// Make this the selected card.
 	Select(String),
+	/// A brand-new session in the selected card's folder.
+	New,
 	Refresh,
 	ToggleHidden,
 	Quit,
@@ -205,6 +207,25 @@ impl App {
 		self.cursor = Some(id.to_string());
 		match new_tab(&e.root, &["claude", "--resume", &e.id, "--fork-session"]) {
 			Ok(t) => self.say(format!("forked {} in {t}", &e.id[..8])),
+			Err(err) => self.fail(format!("{err:#}")),
+		}
+	}
+
+	/// New: start a blank `claude` in a new tab and switch to it. It opens in the
+	/// selected card's project folder, or the board's own folder when there is no card.
+	fn new_session(&mut self) {
+		let root = self
+			.selected()
+			.and_then(|id| self.entry(&id))
+			.map(|e| e.root.to_string())
+			.filter(|r| !r.is_empty())
+			.or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()));
+		let Some(root) = root else {
+			self.fail("no folder to start a new session in".into());
+			return;
+		};
+		match open_tab(&root, &["claude"], true) {
+			Ok(t) => self.say(format!("new session in {t} ({})", tilde(&root))),
 			Err(err) => self.fail(format!("{err:#}")),
 		}
 	}
@@ -348,9 +369,15 @@ fn write_handoff(e: &Entry) -> Result<std::path::PathBuf> {
 
 // ---------------------------------------------------------------- tern CLI
 
-/// Opens `cmd` in a new tab of this window, in `cwd`. Returns a short
-/// description of where it went.
+/// Opens `cmd` in a new tab of this window, in `cwd`, leaving the board in
+/// front. Returns a short description of where it went.
 fn new_tab(cwd: &str, cmd: &[&str]) -> Result<String> {
+	open_tab(cwd, cmd, false)
+}
+
+/// As `new_tab`; with `show` it also brings the tab to the front, because
+/// `tern new tab` opens it in the background.
+fn open_tab(cwd: &str, cmd: &[&str], show: bool) -> Result<String> {
 	let mut args = vec!["new", "tab", "--cwd", cwd, "--keep-open", "--json", "--"];
 	args.extend_from_slice(cmd);
 	let out = tern(&args).context("running tern")?;
@@ -362,10 +389,19 @@ fn new_tab(cwd: &str, cmd: &[&str]) -> Result<String> {
 	let block = serde_json::from_str::<serde_json::Value>(&said)
 		.ok()
 		.and_then(|v| v.get("block").and_then(|b| b.as_u64()));
-	Ok(block
+	let mut what = block
 		.and_then(|b| list_panes().ok().and_then(|panes| panes.into_iter().find(|p| p.id == b)))
 		.map(|p| format!("tab {}", p.tab))
-		.unwrap_or_else(|| "a new tab".into()))
+		.unwrap_or_else(|| "a new tab".into());
+	if show {
+		// The tab is open either way, so a failed switch is a note, not an error.
+		match block.map(focus) {
+			Some(Ok(())) => {},
+			Some(Err(err)) => what.push_str(&format!(", not switched to: {err:#}")),
+			None => what.push_str(", not switched to: tern gave no block id"),
+		}
+	}
+	Ok(what)
 }
 
 /// Runs the `tern` CLI with no stdin, so a child never shares the pane's input.
@@ -564,6 +600,7 @@ fn view(app: &App) -> View<Msg> {
 		html::div()
 			.key("tb")
 			.class("btns")
+			.child(html::button("New session").key("new").class("go").on_click(Msg::New))
 			.child(html::button("Refresh").key("r").on_click(Msg::Refresh))
 			.child(
 				html::button(if app.show_hidden { "Hide hidden" } else { "Show hidden" })
@@ -605,7 +642,7 @@ fn view(app: &App) -> View<Msg> {
 	let keys = if app.filtering {
 		"type to filter · Enter keep · Esc clear"
 	} else {
-		"↑↓ j k select · Enter continue · f fork · b brief · c close tab · d hide · / filter · H hidden · r refresh · q quit"
+		"↑↓ j k select · Enter continue · n new · f fork · b brief · c close tab · d hide · / filter · H hidden · r refresh · q quit"
 	};
 	let bar = ui::status()
 		.key("bar")
@@ -719,6 +756,8 @@ pub fn run() -> Result<()> {
 					if let Some(id) = app.selected() {
 						app.go(&id);
 					}
+				} else if key.is("n") {
+					app.new_session();
 				} else if key.is("f") {
 					if let Some(id) = app.selected() {
 						app.fork(&id);
@@ -756,6 +795,7 @@ pub fn run() -> Result<()> {
 				Msg::Hide(id) => app.hide(&id, true),
 				Msg::Restore(id) => app.hide(&id, false),
 				Msg::Select(id) => app.cursor = Some(id),
+				Msg::New => app.new_session(),
 				Msg::Refresh => app.refresh(),
 				Msg::ToggleHidden => app.show_hidden = !app.show_hidden,
 				Msg::Quit => break,
