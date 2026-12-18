@@ -23,6 +23,7 @@ Each open Claude Code session is a live process holding a few hundred MB. A fini
 - One card per session: title (Claude's own, or your custom one), where it was opened (CLI or VS Code), last activity, folder, branch, prompt count and the last prompt you typed.
 - Running sessions pinned at the top, busy before idle, with the session name, status and working-set memory.
 - **Continue**: resumes a finished session in a new tab (`claude --resume`). If the session is already running in this Tern window, it focuses that pane. If it is running somewhere else (VS Code, another terminal), it opens a fork so two processes never write one transcript.
+- **New session**: starts a blank `claude` in a new tab, in the selected card's project folder, and switches to that tab. The other actions open their tab in the background, so you can start several from the board.
 - **Fork**: a new session that starts from this one's full context (`--fork-session`).
 - **Brief**: writes a short handoff note (title, folder, last prompt, last reply, transcript path) and starts a fresh session that reads it. A few hundred tokens instead of the whole context.
 - **Close**: closes the Tern pane of a running session. The transcript stays, so the card becomes a plain Continue card.
@@ -59,6 +60,7 @@ Reinstalling while a board is open fails with "Access is denied" on Windows, bec
 | `g` / `G`, `Home` / `End` | First / last card |
 | `PageUp` / `PageDown` | Move eight cards |
 | `Enter` | Continue (or Focus / Attach for a running session) |
+| `n` | New session in the selected card's folder, shown at once |
 | `f` | Fork |
 | `b` | Brief a fresh session |
 | `c` | Close the running session's pane |
